@@ -1,13 +1,13 @@
 /// Thông tin metadata định danh của ứng dụng Graph Coloring.
-/// Đồng bộ trực tiếp với pubspec.yaml (version: 1.0.2+3).
+/// Đồng bộ trực tiếp với pubspec.yaml (version: 1.0.4+5).
 class AppMetadata {
   const AppMetadata._();
 
   static const String appName = 'Graph Coloring';
-  static const String version = '1.0.2';
-  static const String buildNumber = '3';
-  static const String fullVersion = '1.0.2+3';
-  static const String displayVersion = 'v1.0.2 (Build 3)';
+  static const String version = '1.0.4';
+  static const String buildNumber = '5';
+  static const String fullVersion = '1.0.4+5';
+  static const String displayVersion = 'v1.0.4 (Build 5)';
 
   static const String description =
       'Trò chơi giải đố logic toán học dựa trên Bài toán tô màu đồ thị (Graph Coloring Problem). '

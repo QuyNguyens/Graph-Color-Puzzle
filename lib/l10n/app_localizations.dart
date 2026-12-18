@@ -140,6 +140,96 @@ abstract class AppLocalizations {
   /// **'Ad is not ready yet. Please try again in a moment.'**
   String get adNotReady;
 
+  /// No description provided for @ageGateContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue'**
+  String get ageGateContinue;
+
+  /// No description provided for @ageGateDayHint.
+  ///
+  /// In en, this message translates to:
+  /// **'DD'**
+  String get ageGateDayHint;
+
+  /// No description provided for @ageGateDayLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Day'**
+  String get ageGateDayLabel;
+
+  /// No description provided for @ageGateErrorFutureDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Date of birth cannot be in the future.'**
+  String get ageGateErrorFutureDate;
+
+  /// No description provided for @ageGateErrorIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter your full date of birth (day, month, and year).'**
+  String get ageGateErrorIncomplete;
+
+  /// No description provided for @ageGateErrorInvalidDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a valid calendar date.'**
+  String get ageGateErrorInvalidDate;
+
+  /// No description provided for @ageGateErrorInvalidFormat.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter numbers only (DD / MM / YYYY).'**
+  String get ageGateErrorInvalidFormat;
+
+  /// No description provided for @ageGateMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter your date of birth to continue. This information helps us provide an age-appropriate experience.'**
+  String get ageGateMessage;
+
+  /// No description provided for @ageGateMonthHint.
+  ///
+  /// In en, this message translates to:
+  /// **'MM'**
+  String get ageGateMonthHint;
+
+  /// No description provided for @ageGateMonthLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Month'**
+  String get ageGateMonthLabel;
+
+  /// No description provided for @ageGatePrivacyNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Your date of birth is only used on this device to determine your age group and is not stored or shared.'**
+  String get ageGatePrivacyNotice;
+
+  /// No description provided for @ageGateSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to save age verification. Please try again.'**
+  String get ageGateSaveError;
+
+  /// No description provided for @ageGateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Age Verification'**
+  String get ageGateTitle;
+
+  /// No description provided for @ageGateYearHint.
+  ///
+  /// In en, this message translates to:
+  /// **'YYYY'**
+  String get ageGateYearHint;
+
+  /// No description provided for @ageGateYearLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Year'**
+  String get ageGateYearLabel;
+
   /// No description provided for @appDescription.
   ///
   /// In en, this message translates to:
@@ -247,6 +337,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restart (-1 ⚡)'**
   String get buttonRestartCost;
+
+  /// No description provided for @buttonRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get buttonRetry;
 
   /// No description provided for @buttonRetryLevel.
   ///
@@ -943,6 +1039,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Total Stars'**
   String get statTotalStars;
+
+  /// No description provided for @storageErrorMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to access local storage. Please check device storage and try again.'**
+  String get storageErrorMessage;
+
+  /// No description provided for @storageErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage Error'**
+  String get storageErrorTitle;
 
   /// No description provided for @tapToContinue.
   ///

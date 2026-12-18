@@ -1,10 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/constants/app_metadata.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../../theme/app_theme.dart';
+import '../../../ads/application/ad_providers.dart';
+import '../../../age_gate/application/age_gate_providers.dart';
+import '../../../age_gate/presentation/widgets/age_gate_dialog.dart';
 import '../../../graph_coloring/application/energy_providers.dart';
 import '../../../graph_coloring/application/game_controller.dart';
 import '../../../graph_coloring/application/line_settings_providers.dart';
@@ -27,14 +33,236 @@ import '../../domain/entities/puzzle_level.dart';
 import 'level_selection_screen.dart';
 
 /// Màn hình chính của Campaign: Chọn Chapter và Tiếp tục ván chơi dở dang.
-class CampaignHomeScreen extends ConsumerWidget {
-  const CampaignHomeScreen({super.key});
+/// Tích hợp cổng xác minh độ tuổi (Age Gate) bắt buộc trước khi chơi game hoặc tải quảng cáo.
+class CampaignHomeScreen extends ConsumerStatefulWidget {
+  const CampaignHomeScreen({
+    super.key,
+    @visibleForTesting this.initialAgeCategory,
+  });
 
   static const int totalCampaignLevels = 180;
   static const int totalCampaignStars = 540; // 180 * 3 sao
 
+  /// Optional initial age category override for deterministic widget tests.
+  final String? initialAgeCategory;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CampaignHomeScreen> createState() => _CampaignHomeScreenState();
+}
+
+class _CampaignHomeScreenState extends ConsumerState<CampaignHomeScreen> {
+  AgeVerificationStatus _ageVerificationStatus = AgeVerificationStatus.loading;
+  bool _isCheckingAgeGate = false;
+  bool _isAgeGateDialogOpen = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialAgeCategory != null) {
+      _ageVerificationStatus = AgeVerificationStatus.verified;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          unawaited(_checkAgeGate());
+        }
+      });
+    }
+  }
+
+  bool _ensureAgeVerified() {
+    if (_ageVerificationStatus == AgeVerificationStatus.verified) {
+      return true;
+    }
+    unawaited(_checkAgeGate());
+    return false;
+  }
+
+  Future<void> _checkAgeGate() async {
+    if (_isCheckingAgeGate || _isAgeGateDialogOpen || !mounted) return;
+    _isCheckingAgeGate = true;
+    bool shouldRetry = false;
+
+    final AgeGateRepository ageRepo = ref.read(ageGateRepositoryProvider);
+    final AdMobFamiliesConfigCoordinator coordinator =
+        ref.read(adMobFamiliesCoordinatorProvider);
+
+    try {
+      final String? ageCategory = await ageRepo.getVerifiedAgeCategory();
+      if (!mounted) return;
+
+      if (ageCategory != null) {
+        final bool alreadyConfiguredForAge = coordinator.isConfigured &&
+            coordinator.targetAgeCategory == ageCategory;
+        if (!alreadyConfiguredForAge) {
+          final AdMobConfigResult configResult =
+              await coordinator.applyConfiguration(ageCategory: ageCategory);
+          if (!mounted) return;
+          if (configResult.success) {
+            unawaited(_completeSdkInitAndPreload(coordinator));
+          } else {
+            ref.read(rewardedAdServiceProvider).clearUnconfiguredAd();
+          }
+        } else if (!coordinator.isReadyForAds) {
+          // Configuration already succeeded at startup (main.dart); join the
+          // single-flight background initialization without blocking UI or
+          // bumping configGeneration.
+          unawaited(_completeSdkInitAndPreload(coordinator));
+        }
+        if (!mounted) return;
+        setState(() {
+          _ageVerificationStatus = AgeVerificationStatus.verified;
+        });
+        return;
+      }
+
+      // Unknown / corrupt / missing age -> invalidate any stale in-memory state.
+      coordinator.invalidateUnverifiedState();
+      if (coordinator.isMobileAdsInitialized) {
+        ref.read(rewardedAdServiceProvider).clearUnconfiguredAd();
+      }
+      setState(() {
+        _ageVerificationStatus = AgeVerificationStatus.requiresSelection;
+      });
+      await _showAgeGateDialog(ageRepo, coordinator);
+    } catch (e) {
+      debugPrint('[AgeGate] Storage read error during verification: $e');
+      coordinator.invalidateUnverifiedState();
+      if (coordinator.isMobileAdsInitialized) {
+        ref.read(rewardedAdServiceProvider).clearUnconfiguredAd();
+      }
+      if (!mounted) return;
+      setState(() {
+        _ageVerificationStatus = AgeVerificationStatus.storageError;
+      });
+      shouldRetry = await _showStorageErrorDialog();
+    } finally {
+      _isCheckingAgeGate = false;
+    }
+
+    if (shouldRetry && mounted) {
+      unawaited(_checkAgeGate());
+    }
+  }
+
+  Future<void> _completeSdkInitAndPreload(
+    AdMobFamiliesConfigCoordinator coordinator,
+  ) async {
+    final bool initialized = await coordinator.initializeMobileAds();
+    if (!mounted) return;
+    final RewardedAdService adService = ref.read(rewardedAdServiceProvider);
+    if (initialized && coordinator.isReadyForAds) {
+      adService.reloadAd();
+    } else {
+      adService.clearUnconfiguredAd();
+    }
+  }
+
+  Future<void> _showAgeGateDialog(
+    AgeGateRepository ageRepo,
+    AdMobFamiliesConfigCoordinator coordinator,
+  ) async {
+    if (_isAgeGateDialogOpen || !mounted) return;
+    _isAgeGateDialogOpen = true;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (BuildContext dialogContext) => AgeGateDialog(
+          onAgeSelected: (String category) async {
+            // 1. Persist first; write errors bubble up and keep dialog locked.
+            await ageRepo.persistAgeCategory(category);
+
+            // 2. Apply Families RequestConfiguration ONLY after persistence succeeds.
+            final AdMobConfigResult configResult =
+                await coordinator.applyConfiguration(ageCategory: category);
+
+            if (mounted) {
+              if (configResult.success) {
+                // 3. Start MobileAds initialization asynchronously so slow cold
+                // native init (up to 12s) never trips AgeGateDialog's save timeout.
+                unawaited(_completeSdkInitAndPreload(coordinator));
+              } else {
+                ref.read(rewardedAdServiceProvider).clearUnconfiguredAd();
+              }
+              setState(() {
+                _ageVerificationStatus = AgeVerificationStatus.verified;
+              });
+            }
+          },
+        ),
+      );
+    } finally {
+      _isAgeGateDialogOpen = false;
+    }
+  }
+
+  Future<bool> _showStorageErrorDialog() async {
+    if (_isAgeGateDialogOpen || !mounted) return false;
+    _isAgeGateDialogOpen = true;
+    final AppLocalizations l10n = AppLocalizations.of(context);
+
+    try {
+      final bool? result = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (BuildContext dialogContext) => PopScope(
+          canPop: false,
+          child: AlertDialog(
+            backgroundColor: AppColors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.all(Radius.circular(20)),
+              side: BorderSide(
+                color: AppColors.error.withValues(alpha: 0.65),
+                width: 1.5,
+              ),
+            ),
+            icon: const Icon(
+              Icons.error_outline_rounded,
+              color: Color(0xFFF87171),
+              size: 40,
+            ),
+            title: Text(
+              l10n.storageErrorTitle,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+              ),
+            ),
+            content: Text(
+              l10n.storageErrorMessage,
+              style: const TextStyle(
+                color: Color(0xFFCBD5E1),
+                fontSize: 14,
+                height: 1.4,
+              ),
+            ),
+            actions: <Widget>[
+              ElevatedButton(
+                key: const ValueKey<String>('storage_error_retry_button'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: AppColors.backgroundPrimary,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                  ),
+                ),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(l10n.buttonRetry),
+              ),
+            ],
+          ),
+        ),
+      );
+      return result ?? false;
+    } finally {
+      _isAgeGateDialogOpen = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final campaignState = ref.watch(campaignNotifierProvider);
     final levelRepo = ref.watch(levelRepositoryProvider);
@@ -65,179 +293,284 @@ class CampaignHomeScreen extends ConsumerWidget {
       );
     }
 
-    return Scaffold(
-      backgroundColor: AppColors.backgroundPrimary,
-      appBar: AppBar(
-        backgroundColor: AppColors.backgroundPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        titleSpacing: 16,
-        // Row 1: Định danh trò chơi và các hành động (Game Identity & Actions)
-        title: const Row(
-          children: [
-            GameIconWidget(size: 28),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                AppMetadata.appName,
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 20,
-                  color: Colors.white,
-                  letterSpacing: 0.3,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          // Nút hướng dẫn cách chơi (How to Play Tutorial)
-          IconButton(
-            tooltip: l10n.howToPlayTooltip,
-            icon: const Icon(
-              Icons.menu_book_rounded,
-              color: AppColors.accent,
-              size: 22,
-            ),
-            onPressed: () => _openTutorial(context, ref, activeLevel, levelRepo),
-          ),
-
-          // Nút bật / tắt âm thanh (Sound Icon Toggle)
-          IconButton(
-            tooltip: isSoundOn ? l10n.soundOffTooltip : l10n.soundOnTooltip,
-            icon: Icon(
-              isSoundOn ? Icons.volume_up_rounded : Icons.volume_off_rounded,
-              color: isSoundOn ? AppColors.accent : Colors.white60,
-              size: 22,
-            ),
-            onPressed: () => ref.read(soundSettingsProvider.notifier).toggle(),
-          ),
-
-          // Nút bật / tắt đường nối màu (Colored Lines Toggle)
-          Badge(
-            label: Text(
-              '$remainingLinesQuota',
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            backgroundColor: isColoredLinesOn
-                ? const Color(0xFF0284C7)
-                : const Color(0xFF475569),
-            textColor: Colors.white,
-            offset: const Offset(-4, 4),
-            child: IconButton(
-              tooltip: isColoredLinesOn
-                  ? '${l10n.coloredLinesOnTooltip} ($remainingLinesQuota/5)'
-                  : '${l10n.coloredLinesOffTooltip} ($remainingLinesQuota/5)',
-              icon: Icon(
-                isColoredLinesOn
-                    ? Icons.polyline_rounded
-                    : Icons.polyline_outlined,
-                color:
-                    isColoredLinesOn ? const Color(0xFF38BDF8) : Colors.white60,
-                size: 22,
-              ),
-              onPressed: () {
-                if (isColoredLinesOn) {
-                  ref
-                      .read(coloredLinesSettingsProvider.notifier)
-                      .setEnabled(false);
-                } else {
-                  if (remainingLinesQuota > 0) {
-                    ref
-                        .read(coloredLinesSettingsProvider.notifier)
-                        .setEnabled(true);
-                  } else {
-                    ColoredLinesAdDialog.show(context);
-                  }
-                }
-              },
-            ),
-          ),
-
-          // Nút thông tin trò chơi (Information Icon -> GameInfoDialog)
-          IconButton(
-            tooltip: l10n.gameInfoTooltip,
-            icon: const Icon(
-              Icons.info_outline_rounded,
-              color: Colors.white70,
-              size: 22,
-            ),
-            onPressed: () => GameInfoDialog.show(
-              context,
-              onResetProgress: () => _confirmReset(context, ref),
-              onOpenTutorial: () {
-                Navigator.of(context).pop();
-                _openTutorial(context, ref, activeLevel, levelRepo);
-              },
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
-        // Row 2: Thống kê người chơi (Player Statistics: Energy, Total Stars, Played Levels)
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(62),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-            child: Row(
-              children: [
-                // 1. Thống kê Năng lượng (Energy, chạm để mở EnergyAdDialog)
-                Expanded(
-                  child: _buildStatCard(
-                    context: context,
-                    icon: Icons.bolt_rounded,
-                    iconColor: const Color(0xFFC084FC),
-                    valueText: '$energy/${DailyEnergyRepository.maxDailyEnergy}',
-                    valueColor: const Color(0xFFE9D5FF),
-                    label: l10n.statEnergy,
-                    labelColor: const Color(0xFFD8B4FE),
-                    backgroundColor: const Color(0xFF2E1065).withValues(alpha: 0.75),
-                    borderColor: AppColors.energy.withValues(alpha: 0.5),
-                    onTap: () => EnergyAdDialog.show(context),
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // 2. Thống kê Tổng số sao (Total Stars)
-                Expanded(
-                  child: _buildStatCard(
-                    context: context,
-                    icon: Icons.star_rounded,
-                    iconColor: const Color(0xFFFBBF24),
-                    valueText: '${campaignState.totalStars}/$totalCampaignStars',
-                    valueColor: const Color(0xFFFEF3C7),
-                    label: l10n.statTotalStars,
-                    labelColor: const Color(0xFFFDE68A),
-                    backgroundColor: const Color(0xFF451A03).withValues(alpha: 0.75),
-                    borderColor: AppColors.warning.withValues(alpha: 0.5),
-                  ),
-                ),
-                const SizedBox(width: 8),
-
-                // 3. Thống kê Số màn đã vượt qua (Played Levels)
-                Expanded(
-                  child: _buildStatCard(
-                    context: context,
-                    icon: Icons.emoji_events_rounded,
-                    iconColor: const Color(0xFF34D399),
-                    valueText: '${campaignState.completedLevelsCount}/$totalCampaignLevels',
-                    valueColor: const Color(0xFFD1FAE5),
-                    label: l10n.statLevels,
-                    labelColor: const Color(0xFFA7F3D0),
-                    backgroundColor: const Color(0xFF064E3B).withValues(alpha: 0.75),
-                    borderColor: AppColors.success.withValues(alpha: 0.5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
       ),
-      body: GameBackgroundWidget(
-        child: ListView(
+      child: Scaffold(
+        backgroundColor: AppColors.backgroundPrimary,
+        body: Column(
+          children: [
+            // Header phản hồi tự động chiều cao (tránh cắt chữ "..." trên màn hẹp)
+            Material(
+              color: AppColors.backgroundPrimary,
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Row 1: Định danh trò chơi (Icon + Tên game đầy đủ 1-2 dòng) và các hành động
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const GameIconWidget(size: 32),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              AppMetadata.appName,
+                              maxLines: 3,
+                              softWrap: true,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 18,
+                                height: 1.18,
+                                color: Colors.white,
+                                letterSpacing: 0.25,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Nút hướng dẫn cách chơi (How to Play Tutorial)
+                              IconButton(
+                                tooltip: l10n.howToPlayTooltip,
+                                style: const ButtonStyle(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 40,
+                                ),
+                                padding: const EdgeInsets.all(6),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(
+                                  Icons.menu_book_rounded,
+                                  color: AppColors.accent,
+                                  size: 21,
+                                ),
+                                onPressed: () {
+                                  if (!_ensureAgeVerified()) return;
+                                  _openTutorial(
+                                    context,
+                                    ref,
+                                    activeLevel,
+                                    levelRepo,
+                                  );
+                                },
+                              ),
+
+                              // Nút bật / tắt âm thanh (Sound Icon Toggle)
+                              IconButton(
+                                tooltip: isSoundOn
+                                    ? l10n.soundOffTooltip
+                                    : l10n.soundOnTooltip,
+                                style: const ButtonStyle(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 40,
+                                ),
+                                padding: const EdgeInsets.all(6),
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  isSoundOn
+                                      ? Icons.volume_up_rounded
+                                      : Icons.volume_off_rounded,
+                                  color: isSoundOn
+                                      ? AppColors.accent
+                                      : Colors.white60,
+                                  size: 21,
+                                ),
+                                onPressed: () => ref
+                                    .read(soundSettingsProvider.notifier)
+                                    .toggle(),
+                              ),
+
+                              // Nút bật / tắt đường nối màu (Colored Lines Toggle)
+                              Badge(
+                                label: Text(
+                                  '$remainingLinesQuota',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                backgroundColor: isColoredLinesOn
+                                    ? const Color(0xFF0284C7)
+                                    : const Color(0xFF475569),
+                                textColor: Colors.white,
+                                offset: const Offset(-2, 2),
+                                child: IconButton(
+                                  tooltip: isColoredLinesOn
+                                      ? '${l10n.coloredLinesOnTooltip} ($remainingLinesQuota/5)'
+                                      : '${l10n.coloredLinesOffTooltip} ($remainingLinesQuota/5)',
+                                  style: const ButtonStyle(
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  constraints: const BoxConstraints(
+                                    minWidth: 36,
+                                    minHeight: 40,
+                                  ),
+                                  padding: const EdgeInsets.all(6),
+                                  visualDensity: VisualDensity.compact,
+                                  icon: Icon(
+                                    isColoredLinesOn
+                                        ? Icons.polyline_rounded
+                                        : Icons.polyline_outlined,
+                                    color: isColoredLinesOn
+                                        ? const Color(0xFF38BDF8)
+                                        : Colors.white60,
+                                    size: 21,
+                                  ),
+                                  onPressed: () {
+                                    if (!_ensureAgeVerified()) return;
+                                    if (isColoredLinesOn) {
+                                      ref
+                                          .read(
+                                            coloredLinesSettingsProvider
+                                                .notifier,
+                                          )
+                                          .setEnabled(false);
+                                    } else {
+                                      if (remainingLinesQuota > 0) {
+                                        ref
+                                            .read(
+                                              coloredLinesSettingsProvider
+                                                  .notifier,
+                                            )
+                                            .setEnabled(true);
+                                      } else {
+                                        ColoredLinesAdDialog.show(context);
+                                      }
+                                    }
+                                  },
+                                ),
+                              ),
+
+                              // Nút thông tin trò chơi (Information Icon -> GameInfoDialog)
+                              IconButton(
+                                tooltip: l10n.gameInfoTooltip,
+                                style: const ButtonStyle(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth: 36,
+                                  minHeight: 40,
+                                ),
+                                padding: const EdgeInsets.all(6),
+                                visualDensity: VisualDensity.compact,
+                                icon: const Icon(
+                                  Icons.info_outline_rounded,
+                                  color: Colors.white70,
+                                  size: 21,
+                                ),
+                                onPressed: () {
+                                  if (!_ensureAgeVerified()) return;
+                                  GameInfoDialog.show(
+                                    context,
+                                    onResetProgress: () =>
+                                        _confirmReset(context, ref),
+                                    onOpenTutorial: () {
+                                      Navigator.of(context).pop();
+                                      _openTutorial(
+                                        context,
+                                        ref,
+                                        activeLevel,
+                                        levelRepo,
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Row 2: Thống kê người chơi (Player Statistics: Energy, Total Stars, Played Levels)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: Row(
+                        children: [
+                          // 1. Thống kê Năng lượng (Energy, chạm để mở EnergyAdDialog)
+                          Expanded(
+                            child: _buildStatCard(
+                              context: context,
+                              icon: Icons.bolt_rounded,
+                              iconColor: const Color(0xFFC084FC),
+                              valueText:
+                                  '$energy/${DailyEnergyRepository.maxDailyEnergy}',
+                              valueColor: const Color(0xFFE9D5FF),
+                              label: l10n.statEnergy,
+                              labelColor: const Color(0xFFD8B4FE),
+                              backgroundColor: const Color(0xFF2E1065)
+                                  .withValues(alpha: 0.75),
+                              borderColor:
+                                  AppColors.energy.withValues(alpha: 0.5),
+                              onTap: () {
+                                if (!_ensureAgeVerified()) return;
+                                EnergyAdDialog.show(context);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+
+                          // 2. Thống kê Tổng số sao (Total Stars)
+                          Expanded(
+                            child: _buildStatCard(
+                              context: context,
+                              icon: Icons.star_rounded,
+                              iconColor: const Color(0xFFFBBF24),
+                              valueText:
+                                  '${campaignState.totalStars}/${CampaignHomeScreen.totalCampaignStars}',
+                              valueColor: const Color(0xFFFEF3C7),
+                              label: l10n.statTotalStars,
+                              labelColor: const Color(0xFFFDE68A),
+                              backgroundColor: const Color(0xFF451A03)
+                                  .withValues(alpha: 0.75),
+                              borderColor:
+                                  AppColors.warning.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+
+                          // 3. Thống kê Số màn đã vượt qua (Played Levels)
+                          Expanded(
+                            child: _buildStatCard(
+                              context: context,
+                              icon: Icons.emoji_events_rounded,
+                              iconColor: const Color(0xFF34D399),
+                              valueText:
+                                  '${campaignState.completedLevelsCount}/${CampaignHomeScreen.totalCampaignLevels}',
+                              valueColor: const Color(0xFFD1FAE5),
+                              label: l10n.statLevels,
+                              labelColor: const Color(0xFFA7F3D0),
+                              backgroundColor: const Color(0xFF064E3B)
+                                  .withValues(alpha: 0.75),
+                              borderColor:
+                                  AppColors.success.withValues(alpha: 0.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: GameBackgroundWidget(
+                child: ListView(
           padding: const EdgeInsets.symmetric(vertical: 8),
           children: [
             // 1. Thẻ tiếp tục ván chơi dở dang (chỉ hiện khi có ván chưa hoàn thành)
@@ -245,6 +578,7 @@ class CampaignHomeScreen extends ConsumerWidget {
               ContinueSessionCard(
                 level: activeLevel,
                 onContinue: () {
+                  if (!_ensureAgeVerified()) return;
                   if (energy <= 0) {
                     EnergyAdDialog.show(
                       context,
@@ -344,7 +678,10 @@ class CampaignHomeScreen extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => _openTutorial(context, ref, activeLevel, levelRepo),
+                  onTap: () {
+                    if (!_ensureAgeVerified()) return;
+                    _openTutorial(context, ref, activeLevel, levelRepo);
+                  },
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     child: Row(
@@ -402,6 +739,10 @@ class CampaignHomeScreen extends ConsumerWidget {
               _buildChapterItem(context, ref, chapter, campaignState, levelRepo),
 
             const SizedBox(height: 24),
+          ],
+        ),
+              ),
+            ),
           ],
         ),
       ),
@@ -507,6 +848,7 @@ class CampaignHomeScreen extends ConsumerWidget {
       totalStars: chapterStars,
       isUnlocked: isUnlocked,
       onTap: () {
+        if (!_ensureAgeVerified()) return;
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => LevelSelectionScreen(chapter: chapter),
@@ -550,9 +892,34 @@ class CampaignHomeScreen extends ConsumerWidget {
             onPressed: () async {
               Navigator.of(dialogContext).pop();
               final prefs = await SharedPreferences.getInstance();
-              await prefs.clear();
+              await AgeGateRepository.clearGameProgressPreservingAge(prefs);
               await ref.read(campaignNotifierProvider.notifier).resetProgress();
               ref.invalidate(activeSessionLevelIdProvider);
+
+              // Never allow an in-memory verified age state to stay active if
+              // persistent verification was unexpectedly missing or erased.
+              final AgeGateRepository ageRepo =
+                  ref.read(ageGateRepositoryProvider);
+              String? verifiedAge;
+              try {
+                verifiedAge = await ageRepo.getVerifiedAgeCategory();
+              } catch (_) {
+                verifiedAge = null;
+              }
+              if (verifiedAge == null) {
+                ref
+                    .read(adMobFamiliesCoordinatorProvider)
+                    .invalidateUnverifiedState();
+                ref.read(rewardedAdServiceProvider).clearUnconfiguredAd();
+                if (mounted) {
+                  setState(() {
+                    _ageVerificationStatus =
+                        AgeVerificationStatus.requiresSelection;
+                  });
+                  unawaited(_checkAgeGate());
+                }
+              }
+
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../l10n/app_localizations.dart';
@@ -59,80 +60,146 @@ class LevelSelectionScreen extends ConsumerWidget {
       chapterStars += campaignState.getLevelStars(lvl.id);
     }
 
-    return Scaffold(
-      backgroundColor: AppColors.backgroundPrimary,
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${l10n.chapterShort(chapter.id)}: ${_getTitle(l10n)}',
-              style: const TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.bold,
-                color: Colors.white,
-              ),
-            ),
-            Text(
-              l10n.levelsRange(chapter.startOverallIndex, chapter.endOverallIndex),
-              style: const TextStyle(
-                fontSize: 12,
-                color: AppColors.textSecondary,
-                fontWeight: FontWeight.normal,
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: AppColors.backgroundPrimary,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white70, size: 20),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        actions: [
-          // Nút quay về trang chủ (Home)
-          IconButton(
-            tooltip: l10n.homeTooltip,
-            icon: const Icon(Icons.home_rounded, color: Colors.white70),
-            onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
-          ),
-
-          // Huy hiệu Năng lượng (chạm để mở EnergyAdDialog)
-          GestureDetector(
-            onTap: () => EnergyAdDialog.show(context),
-            child: Container(
-              margin: const EdgeInsets.only(right: 14),
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: const Color(0xFF2E1065).withValues(alpha: 0.75),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.energy.withValues(alpha: 0.5)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.bolt_rounded,
-                    size: 18,
-                    color: Color(0xFFC084FC),
-                  ),
-                  const SizedBox(width: 3),
-                  Text(
-                    '$energy/${DailyEnergyRepository.maxDailyEnergy}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFFE9D5FF),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
       ),
-      body: GameBackgroundWidget(
-        child: Column(
+      child: Scaffold(
+        backgroundColor: AppColors.backgroundPrimary,
+        body: Column(
+          children: [
+            // Header phản hồi đa dòng cho tên Chapter (không bị cắt "...")
+            Material(
+              color: AppColors.backgroundPrimary,
+              child: SafeArea(
+                bottom: false,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: kToolbarHeight),
+                  padding: const EdgeInsets.fromLTRB(4, 8, 12, 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      // Nút quay lại ở vị trí bên trái
+                      IconButton(
+                        tooltip: l10n.backTooltip,
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        padding: const EdgeInsets.all(8),
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: Colors.white70,
+                          size: 20,
+                        ),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      const SizedBox(width: 2),
+
+                      // Tên Chapter (cho phép xuống dòng đầy đủ) và dải màn chơi
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${l10n.chapterShort(chapter.id)}: ${_getTitle(l10n)}',
+                              softWrap: true,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              l10n.levelsRange(
+                                chapter.startOverallIndex,
+                                chapter.endOverallIndex,
+                              ),
+                              softWrap: true,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.normal,
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+
+                      // Nút quay về trang chủ (Home)
+                      IconButton(
+                        tooltip: l10n.homeTooltip,
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        padding: const EdgeInsets.all(6),
+                        icon: const Icon(
+                          Icons.home_rounded,
+                          color: Colors.white70,
+                          size: 22,
+                        ),
+                        onPressed: () => Navigator.of(context)
+                            .popUntil((route) => route.isFirst),
+                      ),
+                      const SizedBox(width: 2),
+
+                      // Huy hiệu Năng lượng (chạm để mở EnergyAdDialog)
+                      GestureDetector(
+                        onTap: () => EnergyAdDialog.show(context),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2E1065)
+                                .withValues(alpha: 0.75),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: AppColors.energy.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.bolt_rounded,
+                                size: 17,
+                                color: Color(0xFFC084FC),
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$energy/${DailyEnergyRepository.maxDailyEnergy}',
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFE9D5FF),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: GameBackgroundWidget(
+                child: Column(
           children: [
             // Header thống kê Chapter
             Container(
@@ -248,6 +315,10 @@ class LevelSelectionScreen extends ConsumerWidget {
                     },
                   );
                 },
+              ),
+            ),
+          ],
+        ),
               ),
             ),
           ],

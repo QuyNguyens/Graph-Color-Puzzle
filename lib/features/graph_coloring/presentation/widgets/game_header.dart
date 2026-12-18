@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../l10n/app_localizations.dart';
 
@@ -25,84 +26,152 @@ class GameHeader extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback? onToggleColoredLines;
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Size get preferredSize => const Size.fromHeight(88);
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final canPop = Navigator.of(context).canPop();
-    return AppBar(
-      leading: onBackPressed != null
-          ? IconButton(
-              tooltip: l10n.backTooltip,
-              icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white70, size: 20),
-              onPressed: onBackPressed,
-            )
-          : (canPop
-              ? IconButton(
-                  tooltip: l10n.backTooltip,
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white70, size: 20),
-                  onPressed: () => Navigator.of(context).pop(),
-                )
-              : null),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 16,
-          color: Colors.white,
-          letterSpacing: 0.2,
-        ),
-        overflow: TextOverflow.ellipsis,
+    final showBackButton = onBackPressed != null || canPop;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
       ),
-      centerTitle: false,
-      backgroundColor: const Color(0xFF0F172A), // Slate 900
-      elevation: 0,
-      actions: [
-        // Huy hiệu hiển thị số lượt lỗi còn lại
-        _buildMistakesBadge(context, l10n),
-        const SizedBox(width: 4),
+      child: Material(
+        color: const Color(0xFF0F172A), // Slate 900
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Row 1: Điều hướng và các nút thao tác gameplay
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 4, 8, 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    if (showBackButton)
+                      IconButton(
+                        tooltip: l10n.backTooltip,
+                        style: const ButtonStyle(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 40,
+                          minHeight: 40,
+                        ),
+                        padding: const EdgeInsets.all(8),
+                        icon: const Icon(
+                          Icons.arrow_back_ios_new_rounded,
+                          color: Colors.white70,
+                          size: 20,
+                        ),
+                        onPressed:
+                            onBackPressed ?? () => Navigator.of(context).pop(),
+                      ),
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          // Huy hiệu hiển thị số lượt lỗi còn lại (co gọn an toàn trên màn hẹp)
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: _buildMistakesBadge(context, l10n),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
 
-        // Nút bật/tắt đường nối màu (Colored Lines Toggle)
-        if (onToggleColoredLines != null)
-          Badge(
-            label: Text(
-              '$remainingLinesQuota',
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.bold,
+                          // Nút bật/tắt đường nối màu (Colored Lines Toggle)
+                          if (onToggleColoredLines != null)
+                            Badge(
+                              label: Text(
+                                '$remainingLinesQuota',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              backgroundColor: isColoredLinesOn
+                                  ? const Color(0xFF0284C7)
+                                  : const Color(0xFF475569),
+                              textColor: Colors.white,
+                              offset: const Offset(-2, 2),
+                              child: IconButton(
+                                tooltip: isColoredLinesOn
+                                    ? '${l10n.coloredLinesOnTooltip} ($remainingLinesQuota/5)'
+                                    : '${l10n.coloredLinesOffTooltip} ($remainingLinesQuota/5)',
+                                style: const ButtonStyle(
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth: 40,
+                                  minHeight: 40,
+                                ),
+                                padding: const EdgeInsets.all(6),
+                                visualDensity: VisualDensity.compact,
+                                icon: Icon(
+                                  isColoredLinesOn
+                                      ? Icons.polyline_rounded
+                                      : Icons.polyline_outlined,
+                                  color: isColoredLinesOn
+                                      ? const Color(0xFF38BDF8)
+                                      : Colors.white38,
+                                  size: 20,
+                                ),
+                                onPressed: onToggleColoredLines,
+                              ),
+                            ),
+
+                          // Nút chơi lại kèm xác nhận
+                          IconButton(
+                            tooltip: l10n.restartFreeTooltip,
+                            style: const ButtonStyle(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 40,
+                              minHeight: 40,
+                            ),
+                            padding: const EdgeInsets.all(6),
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.refresh_rounded,
+                              color: Colors.white70,
+                              size: 22,
+                            ),
+                            onPressed: onRestartPressed,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            backgroundColor: isColoredLinesOn
-                ? const Color(0xFF0284C7)
-                : const Color(0xFF475569),
-            textColor: Colors.white,
-            offset: const Offset(-4, 4),
-            child: IconButton(
-              tooltip: isColoredLinesOn
-                  ? '${l10n.coloredLinesOnTooltip} ($remainingLinesQuota/5)'
-                  : '${l10n.coloredLinesOffTooltip} ($remainingLinesQuota/5)',
-              icon: Icon(
-                isColoredLinesOn
-                    ? Icons.polyline_rounded
-                    : Icons.polyline_outlined,
-                color: isColoredLinesOn
-                    ? const Color(0xFF38BDF8)
-                    : Colors.white38,
-                size: 20,
+
+              // Row 2: Tiêu đề đầy đủ của màn chơi (chiếm toàn bộ chiều ngang, tự động xuống dòng)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  title,
+                  softWrap: true,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    height: 1.22,
+                    color: Colors.white,
+                    letterSpacing: 0.2,
+                  ),
+                ),
               ),
-              onPressed: onToggleColoredLines,
-            ),
+            ],
           ),
-
-        // Nút chơi lại kèm xác nhận
-        IconButton(
-          tooltip: l10n.restartFreeTooltip,
-          icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
-          onPressed: onRestartPressed,
         ),
-        const SizedBox(width: 8),
-      ],
+      ),
     );
   }
 

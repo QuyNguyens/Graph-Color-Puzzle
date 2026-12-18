@@ -36,6 +36,56 @@ class AppLocalizationsVi extends AppLocalizations {
       'Quảng cáo chưa sẵn sàng. Vui lòng thử lại sau giây lát.';
 
   @override
+  String get ageGateContinue => 'Tiếp tục';
+
+  @override
+  String get ageGateDayHint => 'DD';
+
+  @override
+  String get ageGateDayLabel => 'Ngày';
+
+  @override
+  String get ageGateErrorFutureDate => 'Ngày sinh không thể ở trong tương lai.';
+
+  @override
+  String get ageGateErrorIncomplete =>
+      'Vui lòng nhập đầy đủ ngày, tháng và năm sinh.';
+
+  @override
+  String get ageGateErrorInvalidDate => 'Vui lòng nhập một ngày hợp lệ.';
+
+  @override
+  String get ageGateErrorInvalidFormat =>
+      'Vui lòng chỉ nhập chữ số (DD / MM / YYYY).';
+
+  @override
+  String get ageGateMessage =>
+      'Vui lòng nhập ngày sinh để tiếp tục. Thông tin này giúp chúng tôi cung cấp trải nghiệm phù hợp với độ tuổi.';
+
+  @override
+  String get ageGateMonthHint => 'MM';
+
+  @override
+  String get ageGateMonthLabel => 'Tháng';
+
+  @override
+  String get ageGatePrivacyNotice =>
+      'Ngày sinh của bạn chỉ được xử lý tạm thời trên thiết bị để xác định nhóm tuổi và không được lưu trữ hay chia sẻ.';
+
+  @override
+  String get ageGateSaveError =>
+      'Không thể lưu xác minh độ tuổi. Vui lòng thử lại.';
+
+  @override
+  String get ageGateTitle => 'Xác minh độ tuổi';
+
+  @override
+  String get ageGateYearHint => 'YYYY';
+
+  @override
+  String get ageGateYearLabel => 'Năm';
+
+  @override
   String get appDescription =>
       'Trò chơi giải đố logic toán học dựa trên Bài toán tô màu đồ thị (Graph Coloring Problem). Thử thách tư duy logic qua 6 Chapters với 180 màn chơi được thiết kế thủ công chuẩn mực.';
 
@@ -92,6 +142,9 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get buttonRestartCost => 'Chơi lại (-1 ⚡)';
+
+  @override
+  String get buttonRetry => 'Thử lại';
 
   @override
   String get buttonRetryLevel => 'Thử lại màn này';
@@ -519,6 +572,13 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get statTotalStars => 'Tổng sao';
+
+  @override
+  String get storageErrorMessage =>
+      'Không thể truy cập bộ nhớ thiết bị. Vui lòng kiểm tra dung lượng bộ nhớ và thử lại.';
+
+  @override
+  String get storageErrorTitle => 'Lỗi bộ nhớ';
 
   @override
   String get tapToContinue => 'Nhấn để tiếp tục màn chơi';

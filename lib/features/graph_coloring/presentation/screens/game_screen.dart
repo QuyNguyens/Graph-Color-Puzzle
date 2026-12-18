@@ -342,25 +342,28 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       },
       child: Scaffold(
         backgroundColor: const Color(0xFF0F172A), // Slate 900
-        appBar: GameHeader(
-          title: gameState.currentLevel != null
-              ? '${l10n.chapterShort(gameState.currentLevel!.chapterId)} - ${l10n.levelTitleWithIndex(gameState.currentLevel!.levelNumber, LevelTitleLocalizer.getTitle(gameState.currentLevel!, Localizations.localeOf(context)))}'
-              : (gameState.levelTitle.isNotEmpty
-                  ? gameState.levelTitle
-                  : l10n.levelHeaderFallback),
-          remainingMistakes: gameState.remainingMistakes,
-          isColoredLinesOn: isColoredLinesOn,
-          remainingLinesQuota: remainingLinesQuota,
-          onToggleColoredLines: () => _handleToggleColoredLines(
-            context,
-            isColoredLinesOn,
-            remainingLinesQuota,
-          ),
-          onRestartPressed: () =>
-              _confirmRestart(context, controller, remainingEnergy),
-          onBackPressed: () => _navigateBackToCurrentChapter(context),
-        ),
-      body: Stack(
+        body: Column(
+          children: [
+            GameHeader(
+              title: gameState.currentLevel != null
+                  ? '${l10n.chapterShort(gameState.currentLevel!.chapterId)} - ${l10n.levelTitleWithIndex(gameState.currentLevel!.levelNumber, LevelTitleLocalizer.getTitle(gameState.currentLevel!, Localizations.localeOf(context)))}'
+                  : (gameState.levelTitle.isNotEmpty
+                      ? gameState.levelTitle
+                      : l10n.levelHeaderFallback),
+              remainingMistakes: gameState.remainingMistakes,
+              isColoredLinesOn: isColoredLinesOn,
+              remainingLinesQuota: remainingLinesQuota,
+              onToggleColoredLines: () => _handleToggleColoredLines(
+                context,
+                isColoredLinesOn,
+                remainingLinesQuota,
+              ),
+              onRestartPressed: () =>
+                  _confirmRestart(context, controller, remainingEnergy),
+              onBackPressed: () => _navigateBackToCurrentChapter(context),
+            ),
+            Expanded(
+              child: Stack(
         children: [
           GameBackgroundWidget(
             child: Column(
@@ -482,9 +485,12 @@ class _GameScreenState extends ConsumerState<GameScreen> {
             ),
           ),
         ],
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
   }
 
   /// Xử lý khi nhấn nút Gợi ý: Nếu còn gợi ý thì dùng, nếu hết thì mở HintAdDialog xem quảng cáo

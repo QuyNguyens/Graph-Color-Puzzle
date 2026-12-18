@@ -35,6 +35,56 @@ class AppLocalizationsEn extends AppLocalizations {
   String get adNotReady => 'Ad is not ready yet. Please try again in a moment.';
 
   @override
+  String get ageGateContinue => 'Continue';
+
+  @override
+  String get ageGateDayHint => 'DD';
+
+  @override
+  String get ageGateDayLabel => 'Day';
+
+  @override
+  String get ageGateErrorFutureDate => 'Date of birth cannot be in the future.';
+
+  @override
+  String get ageGateErrorIncomplete =>
+      'Please enter your full date of birth (day, month, and year).';
+
+  @override
+  String get ageGateErrorInvalidDate => 'Please enter a valid calendar date.';
+
+  @override
+  String get ageGateErrorInvalidFormat =>
+      'Please enter numbers only (DD / MM / YYYY).';
+
+  @override
+  String get ageGateMessage =>
+      'Enter your date of birth to continue. This information helps us provide an age-appropriate experience.';
+
+  @override
+  String get ageGateMonthHint => 'MM';
+
+  @override
+  String get ageGateMonthLabel => 'Month';
+
+  @override
+  String get ageGatePrivacyNotice =>
+      'Your date of birth is only used on this device to determine your age group and is not stored or shared.';
+
+  @override
+  String get ageGateSaveError =>
+      'Failed to save age verification. Please try again.';
+
+  @override
+  String get ageGateTitle => 'Age Verification';
+
+  @override
+  String get ageGateYearHint => 'YYYY';
+
+  @override
+  String get ageGateYearLabel => 'Year';
+
+  @override
   String get appDescription =>
       'Mathematical logic puzzle game based on the Graph Coloring Problem. Challenge your logical thinking across 6 Chapters with 180 handcrafted levels.';
 
@@ -91,6 +141,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get buttonRestartCost => 'Restart (-1 ⚡)';
+
+  @override
+  String get buttonRetry => 'Retry';
 
   @override
   String get buttonRetryLevel => 'Retry This Level';
@@ -516,6 +569,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get statTotalStars => 'Total Stars';
+
+  @override
+  String get storageErrorMessage =>
+      'Unable to access local storage. Please check device storage and try again.';
+
+  @override
+  String get storageErrorTitle => 'Storage Error';
 
   @override
   String get tapToContinue => 'Tap to continue level';
